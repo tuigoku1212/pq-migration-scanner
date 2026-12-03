@@ -1,0 +1,10 @@
+<!-- Synthetic fixture: XML comments are not configuration. -->
+<project>
+  <!-- PS256 and ES256 tests need a newer JDK -->
+  <!--
+    <algorithm>RS256</algorithm>
+  -->
+  <properties>
+    <jwt.algorithm>ES256</jwt.algorithm> <!-- expect: jose.alg ecdsa signature -->
+  </properties>
+</project>

@@ -167,7 +167,10 @@ _RULES = [
         "JavaCryptographyArchitecture",
         "Java JCA getInstance algorithm",
         "KeyPairGenerator, KeyFactory, Signature, KeyAgreement, Cipher and KEM "
-        "getInstance calls and key-generation parameter specs.",
+        "getInstance calls and key-generation parameter specs (high confidence), and "
+        'string literals that are exactly a standard JCA name such as "RSA" or '
+        '"SHA256withECDSA" (medium confidence: the name may reach getInstance '
+        "through a variable).",
         "high",
     ),
     Rule(

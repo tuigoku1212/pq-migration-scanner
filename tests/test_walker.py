@@ -62,6 +62,9 @@ def test_comments_and_blank_lines_are_not_patterns() -> None:
         ("web/app.test.mjs", True),
         ("src/main/java/KeysTest.java", True),
         ("pkg/testdata/key.pem", True),
+        ("test-d/api.ts", True),
+        ("tests_e2e/run.py", True),
+        ("testimony/entry.py", False),
         ("conftest.py", True),
         ("src/attestation.py", False),
         ("pkg/server.go", False),
@@ -164,3 +167,12 @@ def test_paths_are_relative_to_the_given_root(tmp_path, monkeypatch) -> None:
     assert [f.path for f in result.findings] == ["src/keys.go"]
     absolute = run_scan(tmp_path / "src")
     assert [f.path for f in absolute.findings] == ["keys.go"]
+
+
+def test_minified_javascript_is_skipped(tmp_path) -> None:
+    bundle = "var a=require('crypto').createECDH('prime256v1');" + "x=1;" * 2000 + "\n"
+    (tmp_path / "bundle.js").write_text(bundle)
+    (tmp_path / "app.js").write_text("const e = require('crypto').createECDH('prime256v1')\n")
+    result = run_scan(tmp_path)
+    assert {f.path for f in result.findings} == {"app.js"}
+    assert result.skipped == {"minified": 1}

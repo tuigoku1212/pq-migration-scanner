@@ -29,10 +29,20 @@ PROSE_KEY = re.compile(
 )
 
 
+_XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _blank_xml_comments(text: str) -> str:
+    """Replace <!-- ... --> with spaces, keeping line breaks so line numbers hold."""
+    if "<!--" not in text:
+        return text
+    return _XML_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+
+
 def detect(ctx: FileContext) -> None:
     index = LineIndex(ctx.text)
     consumed = detect_jwks(ctx, ctx.text, index)
-    for line_no, raw in enumerate(ctx.lines, 1):
+    for line_no, raw in enumerate(_blank_xml_comments(ctx.text).splitlines(), 1):
         if len(raw) > MAX_LINE:
             continue
         line = strip_comment(raw)

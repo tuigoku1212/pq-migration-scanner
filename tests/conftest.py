@@ -20,7 +20,7 @@ def expectations(path: Path) -> set[Expectation]:
         m = EXPECT.search(line)
         if not m:
             continue
-        for item in m.group(1).split(";"):
+        for item in m.group(1).removesuffix("-->").split(";"):
             rule, family, usage = item.split()
             expected.add((line_no, rule, family, usage))
     return expected

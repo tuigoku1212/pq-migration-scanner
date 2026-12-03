@@ -435,8 +435,8 @@ class _Analyzer:
         key, mod = found
         if qualname == key:
             return  # the module object itself
-        symbol = qualname[len(key) + 1 :].split(".")[0]
-        sym = mod.symbols.get(symbol, mod.default)
+        rest = qualname[len(key) + 1 :].split(".")
+        sym = mod.symbols.get(rest[0], mod.default)
         if sym is None:
             return
         is_call = isinstance(parent, ast.Call) and parent.func is node
@@ -444,12 +444,17 @@ class _Analyzer:
             return
         self.used.add(key)
         usage = self._usage_from_context(node) if sym.usage_from_context else sym.usage
+        confidence = sym.confidence
+        if confidence == HIGH and not is_call and len(rest) == 1:
+            # A bare class or function name (a registry entry, a Union member,
+            # an isinstance target) shows support, not necessarily use.
+            confidence = MED
         local = ast.unparse(node)
         self.ctx.add(
             mod.rule,
             sym.family,
             usage,
-            sym.confidence,
+            confidence,
             node.lineno,
             self._column(node),
             f"{sym.what} ({mod.label}: {local})",

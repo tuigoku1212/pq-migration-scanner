@@ -17,4 +17,10 @@ class Keys {
         String alg = "RS256"; // expect: jose.alg rsa signature
         // KeyAgreement.getInstance("DH") in a comment is not a finding
     }
+
+    // Algorithm names that reach getInstance through a field or registry.
+    static final String KEY_ALG = "RSA"; // expect: java.jca rsa unknown
+    static final String SIG_ALG = "SHA384withECDSA"; // expect: java.jca ecdsa signature
+    static final String AGREEMENT = "X25519"; // expect: java.jca xdh key-exchange
+    static final String NOT_AN_ALGORITHM = "rsa-notes";
 }

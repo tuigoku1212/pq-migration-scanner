@@ -8,11 +8,13 @@ import re
 from pq_migration_scanner.detectors.common import (
     HIGH,
     JOSE_ALGS,
+    MED,
     FileContext,
     K,
     S,
     U,
     detect_jwks,
+    literal_context,
     string_literal_hits,
 )
 from pq_migration_scanner.models import PQ_FAMILIES, Confidence, Usage
@@ -127,6 +129,41 @@ def classify_jca(kind: str, alg: str) -> Classified:
     return None
 
 
+# Standard JCA names that, as a bare string literal, almost always name the
+# algorithm even when it reaches getInstance through a variable or a registry.
+_JCA_NAMES: dict[str, tuple[str, Usage]] = {
+    "RSA": ("rsa", U),
+    "RSASSA-PSS": ("rsa", S),
+    "EC": ("ec", U),
+    "ECDSA": ("ecdsa", S),
+    "ECDH": ("ecdh", K),
+    "DSA": ("dsa", S),
+    "DH": ("dh", K),
+    "DiffieHellman": ("dh", K),
+    "XDH": ("xdh", K),
+    "X25519": ("xdh", K),
+    "X448": ("xdh", K),
+    "EdDSA": ("eddsa", S),
+    "Ed25519": ("eddsa", S),
+    "Ed448": ("eddsa", S),
+}
+_JCA_SIGNATURE = re.compile(r"SHA(?:1|224|256|384|512|3-256|3-384|3-512)with(RSA|ECDSA|DSA)\S*")
+_JCA_RSA_CIPHER = re.compile(r"RSA/(?:ECB|NONE)/\w+")
+
+
+def _jca_name(value: str) -> Classified:
+    if value in _JCA_NAMES:
+        family, usage = _JCA_NAMES[value]
+        return family, usage, MED, f'JCA algorithm name "{value}"'
+    m = _JCA_SIGNATURE.fullmatch(value)
+    if m:
+        family = {"RSA": "rsa", "ECDSA": "ecdsa", "DSA": "dsa"}[m.group(1)]
+        return family, S, MED, f'JCA signature algorithm "{value}"'
+    if _JCA_RSA_CIPHER.fullmatch(value):
+        return "rsa", K, MED, f'JCA RSA cipher transformation "{value}"'
+    return None
+
+
 def _curve(name: str) -> Classified:
     upper = name.upper()
     if upper in ("X25519", "X448"):
@@ -188,7 +225,10 @@ def detect(ctx: FileContext) -> None:
     for lit in lexed.strings:
         if not lit.value or lit.start in consumed:
             continue
-        line, _ = index.position(lit.start)
-        for hit in string_literal_hits(lit.value, ctx.line_text(line)):
+        context = literal_context(ctx.text, lit.start, lit.end)
+        hits = string_literal_hits(lit.value, context)
+        for hit in hits:
             hit_line, hit_col = index.position(lit.start + 1 + hit.start)
             ctx.add_hit(hit, hit_line, hit_col)
+        if not hits:
+            add("java.jca", _jca_name(lit.value), lit.start)

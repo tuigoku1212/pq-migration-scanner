@@ -231,3 +231,26 @@ def test_json_output_has_no_key_bytes(key_dir) -> None:
     for finding in document["findings"]:
         assert set(finding) >= {"rule_id", "family", "usage", "path", "line", "snippet"}
         assert len(finding["snippet"]) <= 160
+
+
+def test_pem_key_quoted_in_a_doc_comment(tmp_path, ec_key) -> None:
+    pem = ec_key.public_key().public_bytes(PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    commented = "".join(f" * {line}\n" for line in pem.decode().splitlines())
+    (tmp_path / "import.ts").write_text(f"/**\n * Example:\n{commented} */\nexport {{}}\n")
+    finding = _one(run_scan(tmp_path), "import.ts")
+    assert (finding.family, finding.confidence) == ("ec", "high")
+    assert "documentation example" in finding.message
+
+
+def test_bare_pem_headers_in_code(tmp_path) -> None:
+    (tmp_path / "check.js").write_text(
+        f"if (s.indexOf('{DASH}BEGIN PUBLIC KEY{DASH}') !== 0) throw new Error()\n"
+    )
+    (tmp_path / "load.py").write_text(
+        f'if data.startswith(b"{DASH}BEGIN RSA PRIVATE KEY{DASH}"):\n    pass\n'
+    )
+    result = run_scan(tmp_path)
+    assert [f.path for f in result.findings] == ["load.py"]  # the generic label says nothing
+    (finding,) = result.findings
+    assert (finding.family, finding.confidence) == ("rsa", "medium")
+    assert "header without a key body" in finding.message

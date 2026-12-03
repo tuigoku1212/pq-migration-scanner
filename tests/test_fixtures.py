@@ -71,3 +71,11 @@ def test_hybrid_group_list_folds_classical_fallbacks() -> None:
     assert "curve25519-sha256" in pq.message
     assert "ecdh-sha2-nistp256" in pq.message
     assert pq.severity == "info"
+
+
+def test_bare_python_class_reference_is_medium(tmp_path) -> None:
+    (tmp_path / "registry.py").write_text(
+        "from paramiko import RSAKey\n\nKEY_CLASSES = [RSAKey]\nkey = RSAKey.generate(2048)\n"
+    )
+    confidence = {f.line: f.confidence for f in run_scan(tmp_path).findings}
+    assert confidence == {3: "medium", 4: "high"}

@@ -20,6 +20,7 @@ from pq_migration_scanner.detectors.common import (
     S,
     U,
     detect_jwks,
+    literal_context,
     string_literal_hits,
 )
 from pq_migration_scanner.models import Confidence, Usage
@@ -209,7 +210,7 @@ def detect(ctx: FileContext) -> None:
     for lit in lexed.strings:
         if not lit.value:
             continue
-        line, col = index.position(lit.start)
-        for hit in string_literal_hits(lit.value, ctx.line_text(line), webcrypto=True):
+        context = literal_context(ctx.text, lit.start, lit.end)
+        for hit in string_literal_hits(lit.value, context, webcrypto=True):
             hit_line, hit_col = index.position(lit.start + 1 + hit.start)
             ctx.add_hit(hit, hit_line, hit_col)

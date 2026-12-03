@@ -60,6 +60,15 @@ TEST_DIR_NAMES = frozenset(
         "test-utils",
     }
 )
+# test-d, tests_e2e, test.integration ...
+_TEST_DIR_PREFIX = re.compile(r"tests?[-_.]\w[\w.-]*")
+
+
+def is_test_dir(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in TEST_DIR_NAMES or bool(_TEST_DIR_PREFIX.fullmatch(lowered))
+
+
 TEST_FILE = re.compile(
     r"^(?:test_.*\.py|.*_test\.py|conftest\.py|.*_test\.go"
     r"|.*\.(?:test|spec)\.[cm]?[jt]sx?|.*(?:Test|Tests|IT)\.(?:java|kt))$"
@@ -161,7 +170,7 @@ def classify_file(name: str) -> str | None:
 
 def is_test_path(rel_posix: str) -> bool:
     parts = rel_posix.split("/")
-    if any(part.lower() in TEST_DIR_NAMES for part in parts[:-1]):
+    if any(is_test_dir(part) for part in parts[:-1]):
         return True
     return bool(TEST_FILE.match(parts[-1]))
 
@@ -305,7 +314,7 @@ def walk(
                 continue
             if os.path.islink(os.path.join(dirpath, d)):
                 continue
-            if not include_tests and d.lower() in TEST_DIR_NAMES:
+            if not include_tests and is_test_dir(d):
                 skipped["test-dirs"] = skipped.get("test-dirs", 0) + 1
                 continue
             kept.append(d)

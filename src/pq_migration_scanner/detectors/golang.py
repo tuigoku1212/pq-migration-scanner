@@ -27,6 +27,7 @@ from pq_migration_scanner.detectors.common import (
     S,
     U,
     detect_jwks,
+    literal_context,
     string_literal_hits,
 )
 from pq_migration_scanner.detectors.config import check_godebug
@@ -344,8 +345,8 @@ def detect(ctx: FileContext) -> None:
     for lit in lexed.strings:
         if not lit.value:
             continue
-        line, _ = index.position(lit.start)
-        for hit in string_literal_hits(lit.value, ctx.line_text(line)):
+        context = literal_context(ctx.text, lit.start, lit.end)
+        for hit in string_literal_hits(lit.value, context):
             hit_line, hit_col = index.position(lit.start + 1 + hit.start)
             ctx.add_hit(hit, hit_line, hit_col)
     for line_no, line in enumerate(ctx.lines, 1):

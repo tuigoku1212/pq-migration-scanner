@@ -55,23 +55,32 @@ _CERT_LABELS = {"CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE"}
 _CSR_LABELS = {"CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"}
 
 _LINE_QUOTES = re.compile(r"""^\s*(?:[bBrRuU]{0,2}['"`]+)?\s*|['"`]\s*[+,;)\]]*\s*$""")
+# Comment leaders in front of each body line, e.g. a key quoted in a JSDoc
+# example (" * MIIB...") or a "#"-commented block. Base64 has no spaces, so
+# requiring whitespace after the leader cannot eat body characters.
+_LINE_COMMENT = re.compile(r"^\s*(?:\*|//|#|;|--)\s+")
+_COMMENT_BEFORE = re.compile(r"[ \t]*(?:\*|//|#|;|--|/\*)")
 _B64_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 
 
-def _pem_body(text: str, start: int, end_marker: str) -> bytes:
-    """Decode the base64 body of a PEM block, tolerating code-string wrapping."""
+def _pem_base64(text: str, start: int, end_marker: str) -> str:
+    """The base64 body of a PEM block, tolerating code-string and comment wrapping."""
     end = text.find(end_marker, start)
     if end == -1 or end - start > 200_000:
-        return b""
+        return ""
     chunk = text[start:end].replace("\\n", "\n").replace("\\r", "")
     parts = []
     for raw in chunk.splitlines():
-        line = _LINE_QUOTES.sub("", raw.strip())
+        line = _LINE_QUOTES.sub("", _LINE_COMMENT.sub("", raw).strip())
         if not line or ":" in line:
             continue  # blank or an RFC 1421 header such as Proc-Type
         if _B64_LINE.fullmatch(line):
             parts.append(line)
-    data = "".join(parts)
+    return "".join(parts)
+
+
+def _pem_body(text: str, start: int, end_marker: str) -> bytes:
+    data = _pem_base64(text, start, end_marker)
     if not data:
         return b""
     try:
@@ -117,10 +126,28 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
     line, col = index.position(start)
     snippet = f"PEM block: {label}"
     end_marker = f"{DASHES}END {label}{DASHES}"
+    line_start = ctx.text.rfind("\n", 0, start) + 1
+    in_comment = ctx.language not in ("key", "config") and bool(
+        _COMMENT_BEFORE.match(ctx.text[line_start:start])
+    )
+
+    # In source code a bare header such as "-----BEGIN PUBLIC KEY-----" with no
+    # body is a format check or a template, not a key. Only labels that name an
+    # algorithm still say something; those are kept at medium confidence.
+    header_only = ctx.language not in ("key", "config") and not _pem_base64(
+        ctx.text, end, end_marker
+    )
 
     def add(rule: str, family: str, usage: Usage, conf: Confidence, message: str) -> None:
+        if in_comment:
+            message += "; inside a code comment, probably a documentation example"
         ctx.add(rule, family, usage, conf, line, col, message, snippet=snippet)
 
+    if header_only:
+        if label in _FIXED or label == "EC PRIVATE KEY":
+            family, usage, message = _FIXED.get(label, ("ec", U, "EC private key (SEC 1 PEM)"))
+            add("key.pem", family, usage, MED, f"{message} header without a key body")
+        return
     if label in _FIXED:
         family, usage, message = _FIXED[label]
         if label == "EC PARAMETERS":

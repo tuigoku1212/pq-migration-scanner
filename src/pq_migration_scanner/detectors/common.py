@@ -433,6 +433,19 @@ def exact_string_hits(value: str, context: str, *, webcrypto: bool = False) -> l
 
 
 MAX_LITERAL_WORDS = 4
+CONTEXT_CHARS = 160
+
+
+def literal_context(text: str, start: int, end: int) -> str:
+    """The source line around a string literal, clipped to a window.
+
+    Keywords such as ``alg`` or ``ecdhCurve`` next to a literal decide whether
+    an ambiguous value counts; clipping keeps minified one-line files cheap.
+    """
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    line_end = len(text) if line_end == -1 else line_end
+    return text[max(line_start, start - CONTEXT_CHARS) : min(line_end, end + CONTEXT_CHARS)]
 
 
 def string_literal_hits(value: str, context: str, *, webcrypto: bool = False) -> list[Hit]:

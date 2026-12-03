@@ -16,6 +16,7 @@ from pq_migration_scanner.textutil import file_is_suppressed, line_is_suppressed
 from pq_migration_scanner.walker import Candidate, classify_file, is_test_path, walk
 
 DEFAULT_MAX_FILE_SIZE = 2_000_000
+MINIFIED_LINE = 5_000
 
 Detector = Callable[[FileContext], None]
 
@@ -125,6 +126,9 @@ def _scan_candidate(candidate: Candidate, display: str, result: ScanResult) -> N
             return
         keys.detect_der(ctx, data)
     else:
+        if candidate.kind == "javascript" and _looks_minified(ctx.lines):
+            result.skipped["minified"] = result.skipped.get("minified", 0) + 1
+            return
         if file_is_suppressed(ctx.lines):
             result.files_suppressed += 1
             return
@@ -143,6 +147,11 @@ def _scan_candidate(candidate: Candidate, display: str, result: ScanResult) -> N
         else:
             kept.append(finding)
     result.findings.extend(dedupe(kept))
+
+
+def _looks_minified(lines: list[str]) -> bool:
+    """Bundled or minified JavaScript is vendored code; skip it like node_modules."""
+    return any(len(line) > MINIFIED_LINE for line in lines)
 
 
 def _rank(f: Finding) -> tuple[int, int, int]:
