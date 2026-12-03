@@ -254,3 +254,12 @@ def test_bare_pem_headers_in_code(tmp_path) -> None:
     (finding,) = result.findings
     assert (finding.family, finding.confidence) == ("rsa", "medium")
     assert "header without a key body" in finding.message
+
+
+def test_pem_split_across_concatenated_string_literals(tmp_path) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    pem = key.private_bytes(PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    pieces = "\n".join(f"  '{line}\\n' +" for line in pem.decode().splitlines())
+    (tmp_path / "fixtures.ts").write_text(f"export const pkcs8 =\n{pieces}\n  ''\n")
+    finding = _one(run_scan(tmp_path), "fixtures.ts")
+    assert (finding.family, finding.confidence) == ("eddsa", "high")

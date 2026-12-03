@@ -72,8 +72,10 @@ def _pem_base64(text: str, start: int, end_marker: str) -> str:
     parts = []
     for raw in chunk.splitlines():
         line = _LINE_QUOTES.sub("", _LINE_COMMENT.sub("", raw).strip())
-        if not line or ":" in line:
-            continue  # blank or an RFC 1421 header such as Proc-Type
+        if not line or ":" in line or not line.strip("+"):
+            # blank, an RFC 1421 header such as Proc-Type, or the "+" left over
+            # from string concatenation ('...\n' +)
+            continue
         if _B64_LINE.fullmatch(line):
             parts.append(line)
     return "".join(parts)
