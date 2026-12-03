@@ -1,0 +1,5 @@
+# Synthetic fixture: OpenSSH server settings.
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,ecdh-sha2-nistp256  # expect: pq.in-use hybrid-kem key-exchange
+HostKeyAlgorithms ssh-ed25519,rsa-sha2-512  # expect: ssh.algorithm eddsa signature; ssh.algorithm rsa signature
+HostKey /etc/ssh/ssh_host_ed25519_key
+PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256  # expect: ssh.algorithm ecdsa signature

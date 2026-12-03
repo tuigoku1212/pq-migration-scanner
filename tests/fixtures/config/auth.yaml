@@ -1,0 +1,8 @@
+# Synthetic fixture: application auth settings.
+jwt:
+  algorithm: ES256  # expect: jose.alg ecdsa signature
+  accepted_algorithms: [RS256, PS256]  # expect: jose.alg rsa signature
+  description: Tokens are signed with ES256 by default
+  signing_key_file: keys/jwt-signing.pem
+tls:
+  curves: [x25519mlkem768, x25519, secp256r1]  # expect: pq.in-use hybrid-kem key-exchange

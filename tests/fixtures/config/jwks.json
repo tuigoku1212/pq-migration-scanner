@@ -1,0 +1,7 @@
+{
+  "keys": [
+    {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "rsa-1", "n": "FAKEmodulusNotARealKey0123456789abcdefFAKEmodulus0123456789", "e": "AQAB"},
+    {"kty": "EC", "use": "enc", "crv": "P-256", "kid": "ec-1", "x": "fake", "y": "fake"},
+    {"kty": "OKP", "crv": "Ed25519", "kid": "ed-1", "x": "fake"}
+  ]
+}

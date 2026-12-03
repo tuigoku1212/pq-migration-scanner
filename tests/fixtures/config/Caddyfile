@@ -1,0 +1,7 @@
+# Synthetic fixture: Caddy TLS settings.
+example.com {
+	tls {
+		curves x25519 secp384r1  # expect: tls.groups xdh key-exchange; tls.groups ecdh key-exchange
+		ciphers TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384  # expect: tls.cipher-suite ecdh key-exchange
+	}
+}
