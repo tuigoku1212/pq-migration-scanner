@@ -1,0 +1,4 @@
+# Paths the scanner skips when it scans this repository (gitignore syntax).
+# results/ holds the scanner's own output for other projects: snippets of
+# their code, not cryptography used by this project.
+results/

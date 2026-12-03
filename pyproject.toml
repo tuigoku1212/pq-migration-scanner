@@ -1,0 +1,95 @@
+[project]
+name = "pq-migration-scanner"
+version = "0.1.0"
+description = "Inventory quantum-vulnerable public-key cryptography (RSA, ECC, DH, EdDSA) in a source tree to plan the move to post-quantum algorithms."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "tuigoku1212" }]
+keywords = [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "ml-dsa",
+    "cryptography",
+    "crypto-inventory",
+    "cbom",
+    "sarif",
+    "static-analysis",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+# Runtime is stdlib-only on purpose: the scanner should be easy to drop into any CI job.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/tuigoku1212/pq-migration-scanner"
+Issues = "https://github.com/tuigoku1212/pq-migration-scanner/issues"
+Changelog = "https://github.com/tuigoku1212/pq-migration-scanner/blob/main/CHANGELOG.md"
+
+[project.scripts]
+pq-migration-scanner = "pq_migration_scanner.cli:main"
+pqscan = "pq_migration_scanner.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pq_migration_scanner"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/results", "/.github"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.13",
+    # Test-only: generates throwaway keys at test time. Never needed at runtime.
+    "cryptography>=43",
+    # Test-only: validates the CycloneDX output against the official 1.6 schema.
+    "cyclonedx-python-lib[json-validation]>=9",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+# Scanner inputs, not code that runs: they import libraries the project does not depend on.
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific
+    "PT",  # flake8-pytest-style
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pq_migration_scanner"]
+
+[tool.ruff.format]
+quote-style = "double"
