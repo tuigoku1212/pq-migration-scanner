@@ -15,7 +15,7 @@ func keys() {
 	digest := sha256.Sum256([]byte("msg"))
 	_, _ = rsa.SignPSS(rand.Reader, rsaKey, 0, digest[:], nil) // expect: go.stdlib rsa signature
 	_, _ = rsa.EncryptOAEP(sha256.New(), rand.Reader, &rsaKey.PublicKey, []byte("k"), nil) // expect: go.stdlib rsa key-exchange
-	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // expect: go.stdlib ecdsa signature; go.stdlib ec unknown
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // expect: go.stdlib ecdsa signature
 	_, _ = ecdsa.SignASN1(rand.Reader, ecKey, digest[:]) // expect: go.stdlib ecdsa signature
 	// rsa.DecryptOAEP in a comment is not a finding
 	_ = "rsa.DecryptPKCS1v15 in a string is not a finding"

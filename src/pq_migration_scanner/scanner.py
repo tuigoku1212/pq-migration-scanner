@@ -162,6 +162,9 @@ def _rank(f: Finding) -> tuple[int, int, int]:
     )
 
 
+_EC_SPECIFIC = frozenset({"ecdsa", "ecdh"})
+
+
 def dedupe(findings: list[Finding]) -> list[Finding]:
     """One finding per (line, family, usage); drop 'unknown' when the line says more.
 
@@ -175,7 +178,14 @@ def dedupe(findings: list[Finding]) -> list[Finding]:
         current = best.get(key)
         if current is None or _rank(f) > _rank(current):
             best[key] = f
-    known = {(f.path, f.line, f.family) for f in best.values() if f.usage != Usage.UNKNOWN}
+    known: set[tuple[str, int, str]] = set()
+    for f in best.values():
+        if f.usage != Usage.UNKNOWN:
+            known.add((f.path, f.line, f.family))
+            if f.family in _EC_SPECIFIC:
+                # ecdsa.GenerateKey(elliptic.P256(), ...) is one ECDSA key, not
+                # an ECDSA key plus a stray curve.
+                known.add((f.path, f.line, "ec"))
     out = [
         f
         for f in best.values()
