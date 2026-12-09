@@ -29,7 +29,7 @@ removed):
 
 ```text
 $ pqscan modules/caddytls
-pq-migration-scanner 0.1.0
+pq-migration-scanner 0.1.1
 scanned 24 files under modules/caddytls (go 24; tests excluded)
 
 Quantum-vulnerable public-key crypto: 25 locations in 5 files
@@ -60,6 +60,9 @@ Caddy already offers the hybrid group first; the classical groups listed next to
 it are the fallbacks a peer without ML-KEM still negotiates. The
 [trial run on four public projects](results/) (paramiko, jose, Caddy, jjwt)
 has the full numbers and a hand-checked sample: 37 of 40 findings were correct.
+A [second study](results/ssh-pq/) looks for post-quantum key exchange in six
+SSH libraries. Five of them offer it, and the scanner finds all 20 places where
+they name it. That needed a fix in 0.1.1: 0.1.0 missed the five in asyncssh.
 
 ## Run it
 
@@ -172,7 +175,11 @@ primitive, with every location as evidence.
 - The classical half of a hybrid implementation (the X25519 inside an
   ML-KEM + X25519 key exchange, for example) is reported as classical.
 - Precision was measured on four projects (37 of 40 correct, see
-  [`results/`](results/)). Recall was not measured.
+  [`results/`](results/)). Recall was measured only for post-quantum
+  key-exchange names in six SSH libraries (20 of 20, see
+  [`results/ssh-pq/`](results/ssh-pq/)). Names built by concatenation, such
+  as `b'ecdh-sha2-' + curve_id`, are missed, so recall for classical
+  algorithms is lower and has not been measured.
 
 ## Background
 

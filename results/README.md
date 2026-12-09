@@ -1,5 +1,8 @@
 # Trial run: four public repositories, 3 December 2026
 
+> A second study, [post-quantum key exchange in six SSH libraries](ssh-pq/)
+> (4 December 2026), measures recall on post-quantum names.
+
 This is a migration inventory of four well-known open-source projects, made to
 see whether the scanner's output is accurate and useful on real code. It is
 **not** a vulnerability report. Every project below uses RSA and elliptic-curve
