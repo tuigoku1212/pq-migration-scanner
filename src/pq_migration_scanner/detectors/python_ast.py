@@ -401,7 +401,7 @@ class _Analyzer:
         for node in ast.walk(self.tree):
             if (
                 isinstance(node, ast.Constant)
-                and isinstance(node.value, str)
+                and isinstance(node.value, (str, bytes))
                 and id(node) not in self.skip
             ):
                 self._string(node)
@@ -540,6 +540,13 @@ class _Analyzer:
         if isinstance(self.parents.get(id(node)), ast.Expr):
             return  # docstrings and other bare strings
         value = node.value
+        if isinstance(value, bytes):
+            # SSH code often names algorithms in bytes (asyncssh: b"curve25519-sha256");
+            # anything that is not plain ASCII is binary data, not a name.
+            try:
+                value = value.decode("ascii")
+            except UnicodeDecodeError:
+                return
         line_text = self.ctx.line_text(node.lineno)
         for hit in string_literal_hits(value, line_text):
             line = node.lineno + value.count("\n", 0, hit.start)
