@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run before it. Commits on main each keep their own run:
+# two pushes seconds apart can start in either order, and GitHub then cancels the newer one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
