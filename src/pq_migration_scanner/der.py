@@ -202,6 +202,15 @@ def ec_private_key_curve(der: bytes) -> str | None:
     return None
 
 
+def ec_parameters_curve(der: bytes) -> str | None:
+    """Named curve of ECParameters (PEM "EC PARAMETERS", as written by openssl ecparam)."""
+    try:
+        tag, start, end = _tlv(der, 0)
+        return _oid(der, start, end) if tag == _OID else None
+    except _DerError:
+        return None
+
+
 def describe_oid(oid: str, curve: str | None) -> tuple[str, str, str] | None:
     """(family, usage hint, display name) for a key algorithm OID."""
     info = KEY_OIDS.get(oid)

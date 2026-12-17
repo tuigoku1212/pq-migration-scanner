@@ -24,9 +24,9 @@ def test_fixture_matches_annotations(path: Path) -> None:
 def test_jwks_json() -> None:
     result = run_scan(FIXTURES / "config" / "jwks.json")
     assert observed(result, "jwks.json") == {
-        (3, "jose.jwk", "rsa", "signature"),
-        (4, "jose.jwk", "ecdh", "key-exchange"),
-        (5, "jose.jwk", "eddsa", "signature"),
+        (3, "jose.jwk", "rsa", "signature", ""),
+        (4, "jose.jwk", "ecdh", "key-exchange", "P-256"),
+        (5, "jose.jwk", "eddsa", "signature", ""),
     }
 
 

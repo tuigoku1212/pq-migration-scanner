@@ -20,14 +20,18 @@ from dataclasses import dataclass
 from pq_migration_scanner.detectors.common import (
     HIGH,
     JOSE_ALGS,
+    JOSE_CURVES,
     LOW,
     MED,
     FileContext,
     K,
     S,
     U,
+    curve_hit,
+    curve_name,
     detect_jwks,
     literal_context,
+    member_curve_hits,
     string_literal_hits,
 )
 from pq_migration_scanner.detectors.config import check_godebug
@@ -255,6 +259,9 @@ _IMPORT_SINGLE = re.compile(r"""^[ \t]*import[ \t]+(?:([\w.]+)[ \t]+)?"([^"]+)\"
 _IMPORT_BLOCK = re.compile(r"^[ \t]*import[ \t]*\((.*?)\)", re.M | re.S)
 _IMPORT_SPEC = re.compile(r"""(?:([\w.]+)[ \t]+)?"([^"]+)\"""")
 
+# crypto/x509 style curve OIDs: asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7}
+_OID_LITERAL = re.compile(r"\bObjectIdentifier\s*\{\s*(\d+(?:\s*,\s*\d+){2,})\s*,?\s*\}")
+
 _JWT_IDENT = re.compile(
     r"\bSigningMethod(?:(RS|PS|ES)(256|384|512)|(Ed25519|EdDSA))\b"
     r"|\bjose\.((?:RS|PS|ES)(?:256|384|512)|EdDSA|RSA1_5|RSA_OAEP(?:_256)?"
@@ -316,7 +323,8 @@ def detect(ctx: FileContext) -> None:
             family, usage, conf, what = result
             rule = "pq.in-use" if family in PQ_FAMILIES else pkg.rule
             line, col = index.position(m.start())
-            ctx.add(rule, family, usage, conf, line, col, f"{what} ({name}.{m.group(1)})")
+            what = f"{what} ({name}.{m.group(1)})"
+            ctx.add(rule, family, usage, conf, line, col, what, curve=curve_name(m.group(1)))
         if classified == 0 and pkg.fallback is not None:
             family, usage, what = pkg.fallback
             line, col = index.position(offset)
@@ -340,7 +348,15 @@ def detect(ctx: FileContext) -> None:
             continue
         family, usage = JOSE_ALGS[alg]
         line, col = index.position(m.start())
-        ctx.add("go.jwt", family, usage, HIGH, line, col, f"JOSE algorithm {alg} ({m.group()})")
+        what = f"JOSE algorithm {alg} ({m.group()})"
+        ctx.add("go.jwt", family, usage, HIGH, line, col, what, curve=JOSE_CURVES.get(alg, ""))
+    for hit in member_curve_hits(code):
+        ctx.add_hit(hit, *index.position(hit.start))
+    for m in _OID_LITERAL.finditer(code):
+        oid = ".".join(re.split(r"\s*,\s*", m.group(1)))
+        hit = curve_hit(oid, m.start())
+        if hit is not None:
+            ctx.add_hit(hit, *index.position(m.start()))
     detect_jwks(ctx, lexed.code, index)
     for lit in lexed.strings:
         if not lit.value:
@@ -395,5 +411,6 @@ def _curve_preferences(
                 line,
                 col,
                 f"CurvePreferences without a hybrid post-quantum group ({listed})",
+                curve=curve_name(curves[0]),  # like the family: the preferred group
             )
     return spans

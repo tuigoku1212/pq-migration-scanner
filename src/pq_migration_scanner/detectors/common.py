@@ -10,8 +10,9 @@ scanner that applies them live here.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from pq_migration_scanner.der import CURVE_OIDS
 from pq_migration_scanner.models import PQ_FAMILIES as PQ_FAMILY_NAMES
 from pq_migration_scanner.models import Confidence, Finding, Usage
 from pq_migration_scanner.textutil import LineIndex, make_snippet
@@ -56,6 +57,9 @@ class FileContext:
         snippet: str | None = None,
         **extra: str,
     ) -> None:
+        if family in PQ_FAMILY_NAMES:
+            # SecP256r1MLKEM768 is hybrid, not P-256 exposure: only classical findings get a curve.
+            extra.pop("curve", None)
         self.findings.append(
             Finding(
                 rule_id=rule_id,
@@ -69,14 +73,21 @@ class FileContext:
                 message=message,
                 language=self.language,
                 in_tests=self.in_tests,
-                extra=dict(extra),
+                extra={key: value for key, value in extra.items() if value},
             )
         )
 
     def add_hit(self, hit: Hit, line: int, column: int | None) -> None:
-        extra = {"protocol": hit.protocol} if hit.protocol else {}
         self.add(
-            hit.rule_id, hit.family, hit.usage, hit.confidence, line, column, hit.what, **extra
+            hit.rule_id,
+            hit.family,
+            hit.usage,
+            hit.confidence,
+            line,
+            column,
+            hit.what,
+            protocol=hit.protocol,
+            curve=hit.curve,
         )
 
 
@@ -231,6 +242,128 @@ TLS_GROUPS: dict[str, str] = {
     **{f"ffdhe{n}": "dh" for n in (2048, 3072, 4096, 6144, 8192)},
 }
 
+
+# ---------------------------------------------------------------------------
+# Named curves
+# ---------------------------------------------------------------------------
+
+
+def _nist(bits: int, *more: str) -> dict[str, str]:
+    names = (f"p-{bits}", f"p{bits}", f"secp{bits}r1", f"nistp{bits}", f"nist{bits}p", *more)
+    return dict.fromkeys(names, f"P-{bits}")
+
+
+# Every spelling of a curve (lower case) -> the name the key parser reports for
+# it (der.CURVE_OIDS), so P-256, secp256r1, prime256v1 and nistp256 count as one
+# curve. secp256k1 and the brainpool curves are different curves, not aliases.
+CURVE_NAMES: dict[str, str] = {
+    **_nist(256, "prime256v1"),
+    **_nist(384),
+    **_nist(521),
+    **_nist(224),
+    **_nist(192, "prime192v1"),
+    "secp256k1": "secp256k1",
+    **{n.lower(): n for n in ("brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1")},
+    **{f"{n.lower()}tls13": n for n in ("brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1")},
+    **CURVE_OIDS,  # "1.2.840.10045.3.1.7": "P-256", ...
+}
+# Short names that also occur as part numbers or sizes: only a curve when the
+# line says so (curve, key type) or "NIST" comes first ("NIST P-256").
+AMBIGUOUS_CURVES = frozenset(name for name in CURVE_NAMES if re.fullmatch(r"p-?\d+", name))
+CURVE_CONTEXT = re.compile(r"(?i)curve|key.?type")
+JWK_CRV_CONTEXT = re.compile(r"\bcrv\b")  # a JWK member: the JWK finding carries the curve
+# JOSE ECDSA algorithms fix the curve (RFC 7518, RFC 8812).
+JOSE_CURVES = {"ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1"}
+
+# A curve inside a longer name: ecdsa-sha2-nistp256, tls.CurveP256,
+# ECDSAWithP256AndSHA256, KeyAlgoECDSA256, ECDSA_P256_SHA256, ECC_SECG_P256K1.
+# A bare "p" must not follow a letter or digit, so brainpoolP256r1, FRP256v1
+# and sm2p256v1 (other curves) are not read as P-256.
+_CURVE_IN_NAME = re.compile(
+    r"(?i)(?:(?:nist|secp|prime|curve|with|ecdsa|ecdh)[-_]?p?|(?<![a-z0-9])p)[-_]?"
+    r"(192|224|256|384|521)(?![0-9])(k)?"
+)
+# Constants that name an algorithm together with its curve: ECDSA_P256 and
+# ECDH_P256 (Windows CNG), ECDSA_P256_SHA256 (ring, Tink), ECC_NIST_P256 (AWS
+# KMS), EC_SIGN_P256_SHA256 (Cloud KMS), NIST_P256 (Tink), ecdsa-p256 (Vault).
+CURVE_CONSTANT = re.compile(
+    r"(?i)(?<![a-z0-9])(ECDSA|ECDH|ECC|EC|NIST)[-_](?:(NIST|SIGN|SECG)[-_])?(?:P[-_]?|SECP)"
+    r"(?:192|224|256|384|521)(?:[KR]1)?(?:[-_][a-z0-9]+)*(?![a-z0-9])"
+)
+
+
+def curve_name(name: str) -> str:
+    """Canonical name (P-256, secp256k1, ...) of the curve an identifier names, or ""."""
+    low = name.lower()
+    if low in CURVE_NAMES:
+        return CURVE_NAMES[low]
+    if name in JOSE_CURVES:
+        return JOSE_CURVES[name]
+    m = _CURVE_IN_NAME.search(name)
+    if m is None:
+        return ""
+    bits, koblitz = m.groups()
+    if koblitz:
+        return "secp256k1" if bits == "256" else ""
+    return f"P-{bits}"
+
+
+def curve_hit(token: str, start: int, before: str = "", *, curve_ctx: bool = False) -> Hit | None:
+    """A curve named on its own: prime256v1, 1.2.840.10045.3.1.7, ECDSA_P256, ...
+
+    ``before`` is the text in front of the token ("NIST " makes P-256 certain).
+    """
+    low = token.lower()
+    if low in CURVE_NAMES:
+        if low in AMBIGUOUS_CURVES and not (curve_ctx or before.rstrip().lower().endswith("nist")):
+            return None
+        what = f"named curve OID {token}" if token[0].isdigit() else f"named curve {token}"
+        return Hit("ec.curve", "ec", U, MED, what, start, token, curve=CURVE_NAMES[low])
+    m = CURVE_CONSTANT.fullmatch(token)
+    if m is None:
+        return None
+    prefix, kind = m.group(1).lower(), (m.group(2) or "").lower()
+    if prefix == "ecdsa" or kind == "sign":
+        family, usage = "ecdsa", S
+    elif prefix == "ecdh":
+        family, usage = "ecdh", K
+    else:
+        family, usage = "ec", U
+    what = f"curve constant {token}"
+    return Hit("ec.curve", family, usage, MED, what, start, token, curve=curve_name(token))
+
+
+_BITS = re.compile(r"192|224|256|384|512|521")
+_MEMBER = re.compile(r"(\w+)\s*\.\s*([A-Za-z_]\w*?(?:192|224|256|384|512|521)\w*)")
+
+
+def member_curve_hit(member: str, owner: str, start: int = 0) -> Hit | None:
+    """A library member that names a curve.
+
+    SECObjectIdentifiers.secp256r1, ecdsa.NIST256p, KeySpec.ECC_NIST_P256,
+    kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256 and Curve.P_256 (Nimbus JOSE+JWT).
+    """
+    if not _BITS.search(member):
+        return None
+    if owner.endswith(("Curve", "CurveName")):
+        hit = curve_hit(member.replace("_", "-"), start, curve_ctx=True)
+        return replace(hit, what=f"named curve {owner}.{member}") if hit else None
+    hit = curve_hit(member, start)
+    if hit is None and (m := CURVE_CONSTANT.search(member)):
+        hit = curve_hit(m.group(), start)  # an enum value with a type prefix
+    return hit
+
+
+def member_curve_hits(code: str) -> list[Hit]:
+    """Curve names and constants used as ``Owner.member`` in C-like code (strings blanked)."""
+    hits = []
+    for m in _MEMBER.finditer(code):
+        hit = member_curve_hit(m.group(2), m.group(1), m.start(2))
+        if hit is not None:
+            hits.append(hit)
+    return hits
+
+
 ALG_CONTEXT = re.compile(r"(?i)alg")
 CIPHER_CONTEXT = re.compile(r"(?i)cipher")
 # Keywords that make a bare curve name (P-256, x25519) a TLS group setting. A
@@ -288,6 +421,7 @@ class Hit:
     start: int  # offset of the token inside the scanned text
     token: str
     protocol: str = ""
+    curve: str = ""  # canonical curve name, see curve_name()
 
 
 def pq_token(token: str) -> tuple[str, Usage, str] | None:
@@ -303,11 +437,13 @@ def scan_tokens(text: str, context: str, *, jose: bool) -> list[Hit]:
     """Find algorithm identifiers among the tokens of ``text``.
 
     ``context`` is the surrounding source line; keywords in it (alg, cipher,
-    curves/groups) decide whether ambiguous tokens count.
+    curves/groups, curve) decide whether ambiguous tokens count.
     """
     alg_ctx = bool(ALG_CONTEXT.search(context))
     cipher_ctx = bool(CIPHER_CONTEXT.search(context))
     group_ctx = bool(GROUP_CONTEXT.search(context))
+    curve_ctx = bool(CURVE_CONTEXT.search(context))
+    jwk_crv = bool(JWK_CRV_CONTEXT.search(context))
     hits: list[Hit] = []
     for m in TOKEN_RE.finditer(text):
         token = m.group().rstrip(".")
@@ -333,18 +469,18 @@ def scan_tokens(text: str, context: str, *, jose: bool) -> list[Hit]:
         if token in SSH_ALGS:
             family, usage = SSH_ALGS[token]
             kind = "key exchange" if usage == K else "key algorithm"
-            hits.append(
-                Hit(
-                    "ssh.algorithm", family, usage, HIGH, f"SSH {kind} {token}", start, token, "ssh"
-                )
-            )
+            what = f"SSH {kind} {token}"
+            curve = curve_name(token)
+            hits.append(Hit("ssh.algorithm", family, usage, HIGH, what, start, token, "ssh", curve))
             continue
         if jose and token in JOSE_ALGS:
             if token in JOSE_AMBIGUOUS and not alg_ctx:
                 continue
             family, usage = JOSE_ALGS[token]
             conf = HIGH if alg_ctx else MED
-            hits.append(Hit("jose.alg", family, usage, conf, f"JOSE alg {token}", start, token))
+            what = f"JOSE alg {token}"
+            curve = JOSE_CURVES.get(token, "")
+            hits.append(Hit("jose.alg", family, usage, conf, what, start, token, curve=curve))
             continue
         cipher_family = classify_cipher_token(token, cipher_ctx)
         if cipher_family:
@@ -377,8 +513,14 @@ def scan_tokens(text: str, context: str, *, jose: bool) -> list[Hit]:
                     start,
                     token,
                     "tls",
+                    curve_name(token),
                 )
             )
+            continue
+        if not jwk_crv:
+            hit = curve_hit(token, start, text[:start], curve_ctx=curve_ctx)
+            if hit is not None:
+                hits.append(hit)
     return _prefer_hybrid(hits)
 
 
@@ -428,7 +570,8 @@ def exact_string_hits(value: str, context: str, *, webcrypto: bool = False) -> l
             return []
         family, usage = JOSE_ALGS[value]
         conf = HIGH if alg_ctx else MED
-        return [Hit("jose.alg", family, usage, conf, f"JOSE alg {value}", 0, value)]
+        curve = JOSE_CURVES.get(value, "")
+        return [Hit("jose.alg", family, usage, conf, f"JOSE alg {value}", 0, value, curve=curve)]
     return []
 
 
@@ -465,34 +608,36 @@ def string_literal_hits(value: str, context: str, *, webcrypto: bool = False) ->
 # ---------------------------------------------------------------------------
 
 
-def classify_jwk(kty: str, fields: dict[str, str]) -> tuple[str, Usage, str] | None:
-    """(family, usage, description) for a JWK, from kty plus use/alg/crv."""
+def classify_jwk(kty: str, fields: dict[str, str]) -> tuple[str, Usage, str, str] | None:
+    """(family, usage, description, curve) for a JWK, from kty plus use/alg/crv."""
     use = fields.get("use", "").lower()
     alg = fields.get("alg", "")
     crv = fields.get("crv", "")
     if kty == "RSA":
         usage = JOSE_ALGS[alg][1] if alg in JOSE_ALGS else {"sig": S, "enc": K}.get(use, U)
-        return "rsa", usage, "JWK with kty RSA"
+        return "rsa", usage, "JWK with kty RSA", ""
     if kty == "EC":
+        what = f"JWK with kty EC {crv}".rstrip()
+        curve = curve_name(crv) if crv else JOSE_CURVES.get(alg, "")
         if alg.startswith("ES") or (not alg and use == "sig"):
-            return "ecdsa", S, f"JWK with kty EC {crv}".rstrip()
+            return "ecdsa", S, what, curve
         if alg.startswith("ECDH") or (not alg and use == "enc"):
-            return "ecdh", K, f"JWK with kty EC {crv}".rstrip()
-        return "ec", U, f"JWK with kty EC {crv}".rstrip()
+            return "ecdh", K, what, curve
+        return "ec", U, what, curve
     if kty == "OKP":
         if crv in ("Ed25519", "Ed448"):
-            return "eddsa", S, f"JWK with kty OKP {crv}"
+            return "eddsa", S, f"JWK with kty OKP {crv}", ""
         if crv in ("X25519", "X448"):
-            return "xdh", K, f"JWK with kty OKP {crv}"
-        return "unspecified", U, "JWK with kty OKP"
+            return "xdh", K, f"JWK with kty OKP {crv}", ""
+        return "unspecified", U, "JWK with kty OKP", ""
     if kty == "AKP":
         upper = alg.upper()
         if upper.startswith("ML-DSA"):
-            return "ml-dsa", S, f"JWK with kty AKP {alg}"
+            return "ml-dsa", S, f"JWK with kty AKP {alg}", ""
         if upper.startswith("ML-KEM"):
-            return "ml-kem", K, f"JWK with kty AKP {alg}"
+            return "ml-kem", K, f"JWK with kty AKP {alg}", ""
         if upper.startswith("SLH-DSA"):
-            return "slh-dsa", S, f"JWK with kty AKP {alg}"
+            return "slh-dsa", S, f"JWK with kty AKP {alg}", ""
     return None
 
 
@@ -542,10 +687,10 @@ def detect_jwks(ctx: FileContext, text: str, index: LineIndex) -> set[int]:
         classified = classify_jwk(m.group(1), jwk_fields(window))
         if classified is None:
             continue
-        family, usage, what = classified
+        family, usage, what, curve = classified
         line, col = index.position(m.start())
         rule = "pq.in-use" if family in PQ_FAMILY_NAMES else "jose.jwk"
-        ctx.add(rule, family, usage, HIGH, line, col, what)
+        ctx.add(rule, family, usage, HIGH, line, col, what, curve=curve)
         for am in _JWK_ALG_KEY.finditer(window):
             consumed.add(index.position(offset + am.start())[0])
     return consumed

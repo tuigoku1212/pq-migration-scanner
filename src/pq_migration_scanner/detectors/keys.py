@@ -21,6 +21,7 @@ from pq_migration_scanner.detectors.common import (
     K,
     S,
     U,
+    curve_name,
 )
 from pq_migration_scanner.models import Confidence, Usage
 from pq_migration_scanner.textutil import LineIndex
@@ -93,13 +94,15 @@ def _pem_body(text: str, start: int, end_marker: str) -> bytes:
 
 def _from_oid(
     parsed: tuple[str, str | None] | None, *, certificate: bool
-) -> tuple[str, Usage, str] | None:
+) -> tuple[str, Usage, str, str] | None:
+    """(family, usage, display name, curve) for a parsed AlgorithmIdentifier."""
     if parsed is None:
         return None
     described = der.describe_oid(*parsed)
     if described is None:
         return None
     family, usage_hint, name = described
+    curve = der.CURVE_OIDS.get(parsed[1] or "", "")
     if usage_hint:
         usage = Usage(usage_hint)
     elif certificate:
@@ -108,7 +111,7 @@ def _from_oid(
         usage = U
     if certificate and family == "ec":
         family = "ecdsa"
-    return family, usage, name
+    return family, usage, name, curve
 
 
 def detect_text(ctx: FileContext) -> None:
@@ -140,10 +143,12 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
         ctx.text, end, end_marker
     )
 
-    def add(rule: str, family: str, usage: Usage, conf: Confidence, message: str) -> None:
+    def add(
+        rule: str, family: str, usage: Usage, conf: Confidence, message: str, curve: str = ""
+    ) -> None:
         if in_comment:
             message += "; inside a code comment, probably a documentation example"
-        ctx.add(rule, family, usage, conf, line, col, message, snippet=snippet)
+        ctx.add(rule, family, usage, conf, line, col, message, snippet=snippet, curve=curve)
 
     if header_only:
         if label in _FIXED or label == "EC PRIVATE KEY":
@@ -153,7 +158,11 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
     if label in _FIXED:
         family, usage, message = _FIXED[label]
         if label == "EC PARAMETERS":
-            add("key.pem", family, usage, MED, message)
+            curve_oid = der.ec_parameters_curve(_pem_body(ctx.text, end, end_marker))
+            curve = der.CURVE_OIDS.get(curve_oid or "", "")
+            if curve:
+                message = f"EC domain parameters {curve} (PEM)"
+            add("key.pem", family, usage, MED, message, curve)
         else:
             add("key.pem", family, usage, HIGH, message)
         return
@@ -163,13 +172,15 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
     if label == "EC PRIVATE KEY":
         curve = der.ec_private_key_curve(_pem_body(ctx.text, end, end_marker))
         name = der.CURVE_OIDS.get(curve or "", "")
-        add("key.pem", "ec", U, HIGH, f"EC private key {name} (SEC 1 PEM)".replace("  ", " "))
+        message = f"EC private key {name} (SEC 1 PEM)".replace("  ", " ")
+        add("key.pem", "ec", U, HIGH, message, name)
         return
     if label == "OPENSSH PRIVATE KEY":
         key_type = der.openssh_private_key_type(_pem_body(ctx.text, end, end_marker))
         if key_type in SSH_ALGS:
             family = SSH_ALGS[key_type][0]
-            add("key.pem", family, S, HIGH, f"OpenSSH private key ({key_type})")
+            message = f"OpenSSH private key ({key_type})"
+            add("key.pem", family, S, HIGH, message, curve_name(key_type))
         else:
             add("key.pem", "unspecified", S, MED, "OpenSSH private key (type not determined)")
         return
@@ -180,8 +191,8 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
         fmt = "PKCS#8" if label == "PRIVATE KEY" else "SubjectPublicKeyInfo"
         found = _from_oid(parse(body), certificate=False)
         if found:
-            family, usage, name = found
-            add("key.pem", family, usage, HIGH, f"{name} {kind} key ({fmt} PEM)")
+            family, usage, name, curve = found
+            add("key.pem", family, usage, HIGH, f"{name} {kind} key ({fmt} PEM)", curve)
         else:
             add("key.pem", "unspecified", U, MED, f"{kind} key ({fmt} PEM; algorithm not parsed)")
         return
@@ -192,8 +203,8 @@ def _pem_block(ctx: FileContext, index: LineIndex, label: str, start: int, end: 
         what = "X.509 certificate" if is_cert else "certificate request"
         found = _from_oid(parsed, certificate=True)
         if found:
-            family, usage, name = found
-            add("key.certificate", family, usage, HIGH, f"{what} with {name} public key")
+            family, usage, name, curve = found
+            add("key.certificate", family, usage, HIGH, f"{what} with {name} public key", curve)
         else:
             add(
                 "key.certificate",
@@ -237,6 +248,7 @@ def _ssh2_block(ctx: FileContext, index: LineIndex, start: int, end: int) -> Non
             col,
             f"SSH2 (RFC 4716) public key ({key_type})",
             snippet=snippet,
+            curve=curve_name(key_type),
         )
     else:
         ctx.add(
@@ -270,6 +282,7 @@ def _ssh_public_key(ctx: FileContext, index: LineIndex, m: re.Match[str]) -> Non
         col,
         f"OpenSSH public key ({key_type})",
         snippet=f"{key_type} <key redacted>",
+        curve=curve_name(key_type),
     )
 
 
@@ -284,6 +297,7 @@ def detect_der(ctx: FileContext, data: bytes) -> None:
     for parse, is_cert, rule, what in attempts:
         found = _from_oid(parse(data), certificate=is_cert)
         if found:
-            family, usage, name = found
-            ctx.add(rule, family, usage, HIGH, 1, None, f"{what}: {name}", snippet=what)
+            family, usage, name, curve = found
+            message = f"{what}: {name}"
+            ctx.add(rule, family, usage, HIGH, 1, None, message, snippet=what, curve=curve)
             return

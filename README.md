@@ -111,7 +111,7 @@ reported as already migrated, so the inventory shows progress as well as work.
 | Config files | JWK/JWKS `kty`/`alg`, JOSE `alg` values, TLS cipher suites and group lists (nginx, Apache, OpenSSL, Caddyfile, YAML, TOML, ...), SSH `KexAlgorithms`/`HostKeyAlgorithms`, `GODEBUG=tlsmlkem=0` |
 | Key files and embedded keys | PEM keys, parameters, certificates and CSRs (the algorithm is read from the DER structure), DER files, OpenSSH public and private keys, RFC 4716 SSH keys |
 
-`pqscan --list-rules` prints the 30 rules; the SARIF output carries each
+`pqscan --list-rules` prints the 31 rules; the SARIF output carries each
 rule's full description and expected precision.
 
 ## In CI and code scanning

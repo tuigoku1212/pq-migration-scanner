@@ -65,14 +65,22 @@ def _result(f: Finding, rule_index: int) -> dict[str, Any]:
     region: dict[str, Any] = {"startLine": f.line, "snippet": {"text": f.snippet}}
     if f.column:
         region["startColumn"] = f.column
+    label = f"{f.family_label}, curve {f.curve}" if f.curve else f.family_label
+    properties: dict[str, Any] = {
+        "family": f.family,
+        "usage": str(f.usage),
+        "severity": str(f.severity),
+        "confidence": str(f.confidence),
+        "inTests": f.in_tests,
+    }
+    if f.curve:
+        properties["curve"] = f.curve
     return {
         "ruleId": f.rule_id,
         "ruleIndex": rule_index,
         "level": _LEVEL[f.severity],
         "message": {
-            "text": (
-                f"{f.family_label}, {f.usage}: {f.message}. Migration urgency: {f.severity}. {hint}"
-            )
+            "text": f"{label}, {f.usage}: {f.message}. Migration urgency: {f.severity}. {hint}"
         },
         "locations": [
             {
@@ -83,13 +91,7 @@ def _result(f: Finding, rule_index: int) -> dict[str, Any]:
             }
         ],
         "partialFingerprints": {"pqScannerFingerprint/v1": f.fingerprint},
-        "properties": {
-            "family": f.family,
-            "usage": str(f.usage),
-            "severity": str(f.severity),
-            "confidence": str(f.confidence),
-            "inTests": f.in_tests,
-        },
+        "properties": properties,
     }
 
 

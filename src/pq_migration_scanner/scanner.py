@@ -31,7 +31,7 @@ DETECTORS: dict[str, list[Detector]] = {
 
 # Token-level rules lose ties against API- or format-specific rules on the same line.
 GENERIC_RULES = frozenset(
-    {"jose.alg", "ssh.algorithm", "tls.cipher-suite", "tls.groups", "js.webcrypto"}
+    {"jose.alg", "ssh.algorithm", "tls.cipher-suite", "tls.groups", "js.webcrypto", "ec.curve"}
     | {"py.import", "go.import"}
 )
 BINARY_KEY_EXTS = frozenset({".der", ".cer", ".crt", ".p8", ".pk8", ".key"})
@@ -163,6 +163,7 @@ def _rank(f: Finding) -> tuple[int, int, int]:
 
 
 _EC_SPECIFIC = frozenset({"ecdsa", "ecdh"})
+_EC_FAMILIES = _EC_SPECIFIC | {"ec"}
 
 
 def dedupe(findings: list[Finding]) -> list[Finding]:
@@ -191,5 +192,14 @@ def dedupe(findings: list[Finding]) -> list[Finding]:
         for f in best.values()
         if f.usage != Usage.UNKNOWN or (f.path, f.line, f.family) not in known
     ]
+    # The curve often sits in a dropped finding: ec.generate_private_key(ec.SECP256R1())
+    # keeps the key generation, createECDH('prime256v1') the ECDH call.
+    curves: dict[tuple[str, int], str] = {}
+    for f in findings:
+        if f.curve and f.family in _EC_FAMILIES:
+            curves.setdefault((f.path, f.line), f.curve)
+    for f in out:
+        if not f.curve and f.family in _EC_FAMILIES and (f.path, f.line) in curves:
+            f.extra["curve"] = curves[(f.path, f.line)]
     out.sort(key=lambda f: (f.line, f.column or 0))
     return out

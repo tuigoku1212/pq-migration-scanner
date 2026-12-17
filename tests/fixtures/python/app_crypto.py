@@ -18,7 +18,7 @@ ciphertext = key.public_key().encrypt(
 signature = key.sign(b"msg", padding.PKCS1v15(), hashes.SHA256())  # expect: py.cryptography rsa signature
 pss = key.sign(b"msg", padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH), hashes.SHA256())  # expect: py.cryptography rsa signature
 
-ec_key = ec.generate_private_key(ec.SECP384R1())  # expect: py.cryptography ec unknown
+ec_key = ec.generate_private_key(ec.SECP384R1())  # expect: py.cryptography ec unknown P-384
 ec_sig = ec_key.sign(b"msg", ec.ECDSA(hashes.SHA256()))  # expect: py.cryptography ecdsa signature
 shared = ec_key.exchange(ec.ECDH(), ec_key.public_key())  # expect: py.cryptography ecdh key-exchange
 

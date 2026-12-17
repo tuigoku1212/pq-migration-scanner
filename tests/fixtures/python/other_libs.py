@@ -18,19 +18,19 @@ proof = rsa.sign(b"msg", priv, "SHA-256")  # expect: py.rsa rsa signature
 k = RSA.generate(2048)  # expect: py.pycryptodome rsa unknown
 cipher = PKCS1_OAEP.new(k)  # expect: py.pycryptodome rsa key-exchange
 signer = pkcs1_15.new(k)  # expect: py.pycryptodome rsa signature
-e = ECC.generate(curve="P-256")  # expect: py.pycryptodome ec unknown
+e = ECC.generate(curve="P-256")  # expect: py.pycryptodome ec unknown P-256
 d = DSA.generate(2048)  # expect: py.pycryptodome dsa signature
 
 host_key = paramiko.RSAKey.generate(bits=3072)  # expect: py.paramiko rsa signature
 kex = KexCurve25519  # expect: py.paramiko xdh key-exchange
 
 token = jwt.encode({"sub": "1"}, "k", algorithm="RS256")  # expect: jose.alg rsa signature
-claims = jwt.decode(token, "k", algorithms=["ES256", "HS256"])  # expect: jose.alg ecdsa signature
+claims = jwt.decode(token, "k", algorithms=["ES256", "HS256"])  # expect: jose.alg ecdsa signature P-256
 default_alg = ALGORITHMS.PS256  # expect: jose.alg rsa signature
 
 box = Box(None, None)  # expect: py.libs xdh key-exchange
 
-jwk = {"kty": "EC", "crv": "P-256", "alg": "ES256", "x": "...", "y": "..."}  # expect: jose.jwk ecdsa signature
+jwk = {"kty": "EC", "crv": "P-256", "alg": "ES256", "x": "...", "y": "..."}  # expect: jose.jwk ecdsa signature P-256
 okp = {"kty": "OKP", "crv": "X25519"}  # expect: jose.jwk xdh key-exchange
 
 KEX_PREFERENCE = (

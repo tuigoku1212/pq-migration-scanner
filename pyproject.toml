@@ -1,6 +1,6 @@
 [project]
 name = "pq-migration-scanner"
-version = "0.1.1"
+version = "0.2.0"
 description = "Inventory quantum-vulnerable public-key cryptography (RSA, ECC, DH, EdDSA) in a source tree to plan the move to post-quantum algorithms."
 readme = "README.md"
 requires-python = ">=3.11"

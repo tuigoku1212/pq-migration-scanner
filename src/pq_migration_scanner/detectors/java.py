@@ -8,13 +8,16 @@ import re
 from pq_migration_scanner.detectors.common import (
     HIGH,
     JOSE_ALGS,
+    JOSE_CURVES,
     MED,
     FileContext,
     K,
     S,
     U,
+    curve_name,
     detect_jwks,
     literal_context,
+    member_curve_hits,
     string_literal_hits,
 )
 from pq_migration_scanner.models import PQ_FAMILIES, Confidence, Usage
@@ -61,7 +64,7 @@ _JOSE_IDENT = re.compile(
     r"(?:RS|PS|ES)(?:256|384|512)|ES256K|EdDSA|Ed25519|Ed448|RSA1_5|RSA_OAEP(?:_256|_384|_512)?"
     r"|ECDH_ES(?:_A(?:128|192|256)KW)?)\b"
 )
-_JAVA_JWT = re.compile(r"\bAlgorithm\.(RSA|ECDSA)(256|384|512)K?\s*\(")
+_JAVA_JWT = re.compile(r"\bAlgorithm\.(RSA|ECDSA)(256|384|512)(K?)\s*\(")
 
 
 def _pq(alg: str) -> Classified:
@@ -178,21 +181,20 @@ def detect(ctx: FileContext) -> None:
     index = LineIndex(ctx.text)
     code = lexed.code
 
-    def add(rule: str, result: Classified, offset: int) -> None:
+    def add(rule: str, result: Classified, offset: int, curve: str = "") -> None:
         if result is None:
             return
         family, usage, conf, what = result
         line, col = index.position(offset)
-        ctx.add(
-            "pq.in-use" if family in PQ_FAMILIES else rule, family, usage, conf, line, col, what
-        )
+        rule = "pq.in-use" if family in PQ_FAMILIES else rule
+        ctx.add(rule, family, usage, conf, line, col, what, curve=curve)
 
     consumed: set[int] = set()
     for m in _GET_INSTANCE.finditer(code):
         add("java.jca", classify_jca(m.group(1), m.group(2)), m.start())
         consumed.add(m.start(2) - 1)
     for m in _PARAM_SPEC.finditer(code):
-        add("java.jca", _curve(m.group(2)), m.start())
+        add("java.jca", _curve(m.group(2)), m.start(), curve_name(m.group(2)))
         consumed.add(m.start(2) - 1)
     for m in _RSA_SPEC.finditer(code):
         add("java.jca", ("rsa", U, HIGH, "RSAKeyGenParameterSpec"), m.start())
@@ -211,16 +213,16 @@ def detect(ctx: FileContext) -> None:
             alg = ident.replace("_", "-")
         if alg in JOSE_ALGS:
             family, usage = JOSE_ALGS[alg]
-            add(
-                "java.jose", (family, usage, HIGH, f"JOSE algorithm {alg} ({m.group()})"), m.start()
-            )
+            what = f"JOSE algorithm {alg} ({m.group()})"
+            add("java.jose", (family, usage, HIGH, what), m.start(), JOSE_CURVES.get(alg, ""))
     for m in _JAVA_JWT.finditer(lexed.code_nostr):
-        family = "rsa" if m.group(1) == "RSA" else "ecdsa"
-        add(
-            "java.jose",
-            (family, S, HIGH, f"java-jwt Algorithm.{m.group(1)}{m.group(2)}"),
-            m.start(),
-        )
+        kind, bits, koblitz = m.groups()
+        family = "rsa" if kind == "RSA" else "ecdsa"
+        curve = JOSE_CURVES.get(f"ES{bits}{koblitz}", "") if family == "ecdsa" else ""
+        what = f"java-jwt Algorithm.{kind}{bits}{koblitz}"  # ECDSA256K is secp256k1, not P-256
+        add("java.jose", (family, S, HIGH, what), m.start(), curve)
+    for hit in member_curve_hits(lexed.code_nostr):
+        ctx.add_hit(hit, *index.position(hit.start))
     detect_jwks(ctx, code, index)
     for lit in lexed.strings:
         if not lit.value or lit.start in consumed:

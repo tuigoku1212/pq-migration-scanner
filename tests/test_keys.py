@@ -127,6 +127,62 @@ def test_key_types(key_dir, name, rule, family, usage, text) -> None:
     assert text in finding.message
 
 
+@pytest.mark.parametrize(
+    ("name", "curve"),
+    [
+        ("ec_sec1.key", "P-256"),
+        ("server.crt", "P-256"),
+        ("server.der", "P-256"),
+        ("rsa_pkcs1.pem", None),
+        ("ed25519_pkcs8.pem", None),
+        ("authorized_keys", None),
+    ],
+)
+def test_key_curve(key_dir, name, curve) -> None:
+    assert _one(run_scan(key_dir), name).curve == curve
+
+
+def test_p256_in_every_key_format_has_one_name(tmp_path, ec_key) -> None:
+    import base64
+
+    no_enc = serialization.NoEncryption()
+    public = ec_key.public_key()
+    (tmp_path / "pkcs8.pem").write_bytes(
+        ec_key.private_bytes(PEM, serialization.PrivateFormat.PKCS8, no_enc)
+    )
+    (tmp_path / "spki.pem").write_bytes(
+        public.public_bytes(PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    )
+    (tmp_path / "id_ecdsa").write_bytes(
+        ec_key.private_bytes(PEM, serialization.PrivateFormat.OpenSSH, no_enc)
+    )
+    (tmp_path / "id_ecdsa.pub").write_bytes(
+        public.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    )
+    # ECParameters as written by "openssl ecparam -name prime256v1": just the curve OID.
+    params = _der(0x06, bytes.fromhex("2a8648ce3d030107"))  # 1.2.840.10045.3.1.7
+    assert der.ec_parameters_curve(params) == "1.2.840.10045.3.1.7"
+    (tmp_path / "ecparams.pem").write_text(
+        armour("EC PARAMETERS", base64.b64encode(params).decode())
+    )
+    k1 = ec.generate_private_key(ec.SECP256K1())
+    (tmp_path / "k1.pem").write_bytes(
+        k1.private_bytes(PEM, serialization.PrivateFormat.PKCS8, no_enc)
+    )
+
+    result = run_scan(tmp_path)
+    assert len(result.findings) == 6
+    assert {Path(f.path).name: f.curve for f in result.findings} == {
+        "pkcs8.pem": "P-256",
+        "spki.pem": "P-256",
+        "id_ecdsa": "P-256",
+        "id_ecdsa.pub": "P-256",
+        "ecparams.pem": "P-256",
+        "k1.pem": "secp256k1",
+    }
+    assert "EC domain parameters P-256" in _one(result, "ecparams.pem").message
+
+
 def test_pem_snippet_is_a_label(key_dir) -> None:
     finding = _one(run_scan(key_dir), "rsa_pkcs1.pem")
     assert finding.snippet == "PEM block: RSA PRIVATE KEY"

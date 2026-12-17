@@ -228,6 +228,19 @@ _RULES = [
         "high",
     ),
     Rule(
+        "ec.curve",
+        "EllipticCurveName",
+        "Named elliptic curve",
+        "A curve named on its own in a string, configuration value or library constant: "
+        "P-256 under any of its names (secp256r1, prime256v1, nistp256, NIST P-256, OID "
+        "1.2.840.10045.3.1.7), the other NIST curves, secp256k1 and brainpool, and constants "
+        "such as ECDSA_P256, ECDH_P256 or ECC_NIST_P256. Short names such as P-256 also need "
+        "a curve or key-type keyword on the line. The curve is reported under one name: P-256 "
+        "for all of the aliases above. Where an API on the same line says more, its finding is "
+        "kept and carries the curve instead.",
+        "medium",
+    ),
+    Rule(
         "key.pem",
         "PemKeyMaterial",
         "PEM/DER key or parameters in the repository",

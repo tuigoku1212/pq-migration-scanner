@@ -132,6 +132,11 @@ class Finding:
         return FAMILY_LABELS.get(self.family, self.family)
 
     @property
+    def curve(self) -> str | None:
+        """The elliptic curve under one name for all its aliases (P-256, not prime256v1)."""
+        return self.extra.get("curve")
+
+    @property
     def fingerprint(self) -> str:
         """Stable id that survives line moves (used for SARIF partialFingerprints)."""
         normalized = " ".join(self.snippet.split())
@@ -147,6 +152,7 @@ class Finding:
             "status": str(self.status),
             "family": self.family,
             "family_label": self.family_label,
+            "curve": self.curve,
             "usage": str(self.usage),
             "severity": str(self.severity),
             "confidence": str(self.confidence),

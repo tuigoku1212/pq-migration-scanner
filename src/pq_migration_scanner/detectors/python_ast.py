@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pq_migration_scanner.detectors.common import (
     HIGH,
     JOSE_ALGS,
+    JOSE_CURVES,
     LOW,
     MED,
     FileContext,
@@ -27,6 +28,8 @@ from pq_migration_scanner.detectors.common import (
     S,
     U,
     classify_jwk,
+    curve_name,
+    member_curve_hit,
     string_literal_hits,
 )
 from pq_migration_scanner.models import PQ_FAMILIES, Confidence, Usage
@@ -394,6 +397,7 @@ class _Analyzer:
                 continue
             if isinstance(node, (ast.Name, ast.Attribute)):
                 self._reference(node)
+                self._curve_member(node)
             elif isinstance(node, ast.Dict):
                 self._dict_jwk(node)
             elif isinstance(node, ast.Call):
@@ -458,7 +462,24 @@ class _Analyzer:
             node.lineno,
             self._column(node),
             f"{sym.what} ({mod.label}: {local})",
+            curve=curve_name(rest[0]),  # ec.SECP256R1 -> P-256
         )
+
+    def _curve_member(self, node: ast.Name | ast.Attribute) -> None:
+        """Library members that name a curve: ecdsa.NIST256p, KeySpec.ECC_NIST_P256."""
+        if not isinstance(node.ctx, ast.Load):
+            return
+        if isinstance(node, ast.Attribute):
+            member = node.attr
+            owner_name = getattr(node.value, "attr", None) or getattr(node.value, "id", "")
+        elif node.id in self.aliases:  # imported by name: from ecdsa import NIST256p
+            member = node.id
+            owner_name = self.aliases[node.id].rpartition(".")[0].rpartition(".")[2]
+        else:
+            return
+        hit = member_curve_hit(member, owner_name)
+        if hit is not None:
+            self.ctx.add_hit(hit, node.lineno, self._column(node))
 
     def _jose_constant(self, node: ast.AST, name: str) -> None:
         """python-jose ``ALGORITHMS.RS256`` style constants."""
@@ -472,6 +493,7 @@ class _Analyzer:
                 node.lineno,
                 self._column(node),
                 f"JOSE alg {name} (python-jose ALGORITHMS)",
+                curve=JOSE_CURVES.get(name, ""),
             )
 
     def _usage_from_context(self, node: ast.AST) -> Usage:
@@ -499,6 +521,7 @@ class _Analyzer:
                 node.lineno,
                 self._column(node),
                 f"TLS ECDH curve set explicitly ({curve or 'non-literal'})",
+                curve=curve_name(curve),
             )
         fields = {
             kw.arg: kw.value.value
@@ -532,9 +555,9 @@ class _Analyzer:
         classified = classify_jwk(kty, fields)
         if classified is None:
             return
-        family, usage, what = classified
+        family, usage, what, curve = classified
         rule = "pq.in-use" if family in PQ_FAMILIES else "jose.jwk"
-        self.ctx.add(rule, family, usage, HIGH, at.lineno, self._column(at), what)
+        self.ctx.add(rule, family, usage, HIGH, at.lineno, self._column(at), what, curve=curve)
 
     def _string(self, node: ast.Constant) -> None:
         if isinstance(self.parents.get(id(node)), ast.Expr):

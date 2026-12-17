@@ -1,5 +1,5 @@
 # pqscan: ignore-file  -- algorithm display names (data, not crypto use)
-"""CycloneDX 1.6 CBOM: one cryptographic-asset component per algorithm family and primitive.
+"""CycloneDX 1.6 CBOM: one cryptographic-asset component per algorithm family, primitive and curve.
 
 Each finding becomes an ``evidence.occurrences`` entry (path, line, offset)
 of the component it belongs to. Quantum-vulnerable families carry
@@ -52,14 +52,16 @@ def primitive(f: Finding) -> str:
 
 
 def build_cbom(result: ScanResult, *, timestamp: datetime | None = None) -> dict[str, Any]:
-    groups: dict[tuple[str, str], list[Finding]] = {}
+    groups: dict[tuple[str, str, str], list[Finding]] = {}
     for f in result.findings:
-        groups.setdefault((f.family, primitive(f)), []).append(f)
+        groups.setdefault((f.family, primitive(f), f.curve or ""), []).append(f)
 
     components = []
-    for (family, prim), findings in sorted(groups.items()):
+    for (family, prim, curve), findings in sorted(groups.items()):
         status = findings[0].status
         algorithm: dict[str, Any] = {"primitive": prim}
+        if curve:
+            algorithm["curve"] = curve
         if status == Status.VULNERABLE:
             algorithm["nistQuantumSecurityLevel"] = 0
         occurrences = []
@@ -73,11 +75,12 @@ def build_cbom(result: ScanResult, *, timestamp: datetime | None = None) -> dict
                 occurrence["offset"] = f.column - 1
             occurrences.append(occurrence)
         usages = sorted({str(f.usage) for f in findings})
+        name = _NAMES.get(family, family)
         components.append(
             {
                 "type": "cryptographic-asset",
-                "bom-ref": f"crypto/algorithm/{family}/{prim}",
-                "name": _NAMES.get(family, family),
+                "bom-ref": f"crypto/algorithm/{family}/{prim}" + (f"/{curve}" if curve else ""),
+                "name": f"{name} {curve}" if curve else name,
                 "cryptoProperties": {
                     "assetType": "algorithm",
                     "algorithmProperties": algorithm,

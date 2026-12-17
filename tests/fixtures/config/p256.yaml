@@ -1,0 +1,27 @@
+# Synthetic fixture: NIST P-256 in configuration, under each of its names.
+tls:
+  curves: [P-256, secp384r1]  # expect: tls.groups ecdh key-exchange P-256
+  ecdh_curve: prime256v1  # expect: tls.groups ecdh key-exchange P-256
+signing:
+  curve: P-256  # expect: ec.curve ec unknown P-256
+  named_curve: secp256r1  # expect: ec.curve ec unknown P-256
+  key_type: p256  # expect: ec.curve ec unknown P-256
+  curve_oid: 1.2.840.10045.3.1.7  # expect: ec.curve ec unknown P-256
+  kms_key_spec: ECC_NIST_P256  # expect: ec.curve ec unknown P-256
+  cloud_kms_algorithm: EC_SIGN_P256_SHA256  # expect: ec.curve ecdsa signature P-256
+  transit_type: ecdsa-p256  # expect: ec.curve ecdsa signature P-256
+  cng: [ECDSA_P256, ECDH_P256]  # expect: ec.curve ecdsa signature P-256; ec.curve ecdh key-exchange P-256
+  jwt_alg: ES256  # expect: jose.alg ecdsa signature P-256
+ssh:
+  kex: ecdh-sha2-nistp256  # expect: ssh.algorithm ecdh key-exchange P-256
+  host_key: ecdsa-sha2-nistp256  # expect: ssh.algorithm ecdsa signature P-256
+lookalikes:
+  # curve: prime256v1 (commented out)
+  model: P-256
+  part: XP-2560
+  digest: SHA-256
+  description: Keys use P-256 or prime256v1
+  hybrid_groups: [SecP256r1MLKEM768, P-256]  # expect: pq.in-use hybrid-kem key-exchange
+other_curves:
+  wallet_alg: ES256K  # expect: jose.alg ecdsa signature secp256k1
+  curve: brainpoolP256r1  # expect: ec.curve ec unknown brainpoolP256r1

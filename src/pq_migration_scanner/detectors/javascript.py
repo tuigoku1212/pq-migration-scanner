@@ -19,8 +19,10 @@ from pq_migration_scanner.detectors.common import (
     K,
     S,
     U,
+    curve_name,
     detect_jwks,
     literal_context,
+    member_curve_hits,
     string_literal_hits,
 )
 from pq_migration_scanner.models import Confidence, Usage
@@ -205,7 +207,10 @@ def detect(ctx: FileContext) -> None:
             family, usage, conf, what = result
             rule = "pq.in-use" if family in ("ml-kem", "ml-dsa", "slh-dsa") else pattern.rule
             line, col = index.position(m.start())
-            ctx.add(rule, family, usage, conf, line, col, what)
+            # new EC('p256'), secp256k1.sign(): the match names the curve
+            ctx.add(rule, family, usage, conf, line, col, what, curve=curve_name(m.group()))
+    for hit in member_curve_hits(lexed.code_nostr):
+        ctx.add_hit(hit, *index.position(hit.start))
     detect_jwks(ctx, lexed.code, index)
     for lit in lexed.strings:
         if not lit.value:

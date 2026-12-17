@@ -7,9 +7,9 @@ export async function keys(): Promise<void> {
     true,
     ['encrypt', 'decrypt'],
   );
-  const sig = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign']); // expect: js.webcrypto ecdsa signature
+  const sig = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign']); // expect: js.webcrypto ecdsa signature P-384
   const agree = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']); // expect: js.webcrypto xdh key-exchange
-  const jwt = new jose.SignJWT({ sub: '1' }).setProtectedHeader({ alg: 'ES256' }); // expect: jose.alg ecdsa signature
+  const jwt = new jose.SignJWT({ sub: '1' }).setProtectedHeader({ alg: 'ES256' }); // expect: jose.alg ecdsa signature P-256
   const jwe = { alg: 'ECDH-ES+A256KW', enc: 'A256GCM' }; // expect: jose.alg ecdh key-exchange
   const pqJwk = { kty: 'AKP', alg: 'ML-DSA-65' }; // expect: pq.in-use ml-dsa signature
   const jwk = { kty: 'RSA', use: 'sig', n: '...', e: 'AQAB' }; // expect: jose.jwk rsa signature

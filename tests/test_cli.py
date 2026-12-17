@@ -47,7 +47,7 @@ def test_json_to_file(tmp_path, capsys) -> None:
     assert capsys.readouterr().out == ""
     document = json.loads(out.read_text())
     assert document["tool"]["name"] == "pq-migration-scanner"
-    assert document["summary"]["files_scanned"] == 3
+    assert document["summary"]["files_scanned"] == 4
 
 
 @pytest.mark.parametrize("fmt", ["sarif", "cbom"])
@@ -79,6 +79,7 @@ def test_list_rules(capsys) -> None:
     assert main(["--list-rules"]) == 0
     out = capsys.readouterr().out
     assert "py.cryptography" in out
+    assert "ec.curve" in out
     assert "pq.in-use" in out
 
 

@@ -153,6 +153,8 @@ def _finding_lines(f: Finding, st: _Style) -> list[str]:
     where = f"{f.line}:{f.column}" if f.column else f"{f.line}"
     sev = st.sev(f.severity, f"{f.severity:<6}")
     family = FAMILY_SHORT.get(f.family, f.family)
+    if f.curve:
+        family = f"{family} {f.curve}"
     tags = f"[{f.rule_id}, {f.confidence} confidence{', test' if f.in_tests else ''}]"
     return [
         f"    {where:<9} {sev} {family:<16} {f.message}  {st.dim(tags)}",

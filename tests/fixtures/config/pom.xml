@@ -5,6 +5,6 @@
     <algorithm>RS256</algorithm>
   -->
   <properties>
-    <jwt.algorithm>ES256</jwt.algorithm> <!-- expect: jose.alg ecdsa signature -->
+    <jwt.algorithm>ES256</jwt.algorithm> <!-- expect: jose.alg ecdsa signature P-256 -->
   </properties>
 </project>
